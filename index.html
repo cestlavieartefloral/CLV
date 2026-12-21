@@ -97,6 +97,21 @@
 </head>
 <body class="min-h-screen flex flex-col">
 
+  <!-- PANTALLA DE INICIO DE SESIÓN -->
+  <div id="loginOverlay" class="fixed inset-0 z-[100] bg-bgBase flex items-center justify-center p-6">
+    <div class="w-full max-w-sm bg-white border border-cream rounded-3xl shadow-xl p-7 space-y-4 text-center">
+      <h2 class="font-serifTitle text-2xl font-semibold tracking-[0.1em] text-olive">C'EST LA VIE</h2>
+      <p class="font-serifPoem italic text-ink/75">Gestión y Calculadora Floral</p>
+      <p id="loginLoading" class="text-xs text-ink/60 py-4">Conectando…</p>
+      <form id="loginForm" class="hidden space-y-3 text-left" onsubmit="cloudLogin(event)">
+        <input id="loginEmail" type="text" inputmode="email" autocomplete="username" placeholder="Correo" required class="w-full px-3 py-2 rounded-xl border border-cream text-sm" />
+        <input id="loginPass" type="password" autocomplete="current-password" placeholder="Contraseña" required class="w-full px-3 py-2 rounded-xl border border-cream text-sm" />
+        <p id="loginError" class="hidden text-xs text-rose-700"></p>
+        <button id="loginBtn" type="submit" class="w-full py-2 rounded-full bg-olive text-white text-sm font-medium hover:bg-sage transition">Entrar</button>
+      </form>
+    </div>
+  </div>
+
   <!-- HEADER COMPACTO CON LOGO Y BANNER -->
   <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-cream shadow-sm">
     <div class="relative floral-banner overflow-hidden">
@@ -135,6 +150,7 @@
               Portada
               <input id="bannerFileInput" type="file" accept="image/*" class="hidden" onchange="handleBannerUpload(event)" />
             </label>
+            <button type="button" onclick="cloudLogout()" class="px-3 py-1.5 rounded-full bg-white/90 border border-sand text-[11px] font-medium text-ink hover:bg-blushSoft transition">Salir</button>
             <button type="button" onclick="manualSaveAll()" id="btnSaveGlobal"
               class="px-3.5 py-1.5 rounded-full bg-olive text-white text-xs font-medium hover:bg-sage transition shadow-sm flex items-center gap-1.5">
               <span id="dirtyDot" class="hidden w-2 h-2 rounded-full bg-amber-300"></span>
@@ -906,6 +922,99 @@
   <!-- Toast -->
   <div id="toast" class="hidden fixed bottom-5 right-5 z-50 bg-olive text-white px-4 py-2.5 rounded-2xl shadow-xl text-xs font-medium"></div>
 
+  <!-- ===== FIREBASE: sincronización en tiempo real entre dispositivos ===== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+    import { getDatabase, ref, onValue, set } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBVWMm6a5hGoC3lUbobcvfEvY3b1LNJ4-Q",
+      authDomain: "clv-g-a9b05.firebaseapp.com",
+      databaseURL: "https://clv-g-a9b05-default-rtdb.firebaseio.com",
+      projectId: "clv-g-a9b05",
+      storageBucket: "clv-g-a9b05.firebasestorage.app",
+      messagingSenderId: "4663571763",
+      appId: "1:4663571763:web:85fa69320ff9a23e1ffa46"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const rdb = getDatabase(app);
+    const dataRef = ref(rdb, 'cestlavie/db');
+    const DEVICE_ID = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    let ready = false, timer = null, pending = null;
+
+    function push(json) {
+      set(dataRef, { data: json, updatedAt: Date.now(), by: DEVICE_ID })
+        .catch((err) => window.showToast && showToast('No se pudo sincronizar: ' + (err.code || err.message)));
+    }
+
+    // Se llama desde autoSave() cada vez que cambia algo (con pequeña espera para no saturar)
+    window.cloudSave = (json) => {
+      if (!ready) return;            // no pisar la nube antes de recibir su estado
+      pending = json;
+      clearTimeout(timer);
+      timer = setTimeout(() => { push(pending); pending = null; }, 500);
+    };
+
+    let unsub = null;
+    function startSync() {
+      if (unsub) return;
+      unsub = onValue(dataRef, (snap) => {
+        const v = snap.val();
+        if (!v || !v.data) {            // nube vacía: sube lo que haya en este dispositivo
+          ready = true;
+          push(window.getLocalJSON());
+          return;
+        }
+        ready = true;
+        if (v.by === DEVICE_ID) return; // eco de mi propio guardado
+        if (v.data === window.getLocalJSON()) return;
+        window.applyRemoteData(v.data);
+        window.showToast && showToast('Datos actualizados desde la nube ☁️');
+      }, (err) => window.showToast && showToast('Sin acceso a la nube: ' + (err.code || err.message)));
+    }
+    function stopSync() {
+      if (unsub) { unsub(); unsub = null; }
+      ready = false; pending = null; clearTimeout(timer);
+    }
+
+    // ===== Inicio de sesión (correo y contraseña) =====
+    const auth = getAuth(app);
+    const $ = (id) => document.getElementById(id);
+
+    onAuthStateChanged(auth, (user) => {
+      window.__authReady = true;
+      $('loginLoading').classList.add('hidden');
+      if (user) {
+        $('loginOverlay').classList.add('hidden');
+        startSync();
+      } else {
+        stopSync();
+        $('loginOverlay').classList.remove('hidden');
+        $('loginForm').classList.remove('hidden');
+      }
+    });
+
+    window.cloudLogin = async (e) => {
+      e.preventDefault();
+      const err = $('loginError'), btn = $('loginBtn');
+      err.classList.add('hidden'); btn.disabled = true; btn.textContent = 'Entrando…';
+      try {
+        await signInWithEmailAndPassword(auth, $('loginEmail').value.trim(), $('loginPass').value);
+        $('loginPass').value = '';
+      } catch (ex) {
+        const bad = ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'];
+        err.textContent = bad.includes(ex.code) ? 'Correo o contraseña incorrectos.'
+          : ex.code === 'auth/too-many-requests' ? 'Demasiados intentos, espera unos minutos.'
+          : 'No se pudo iniciar sesión: ' + (ex.code || ex.message);
+        err.classList.remove('hidden');
+      }
+      btn.disabled = false; btn.textContent = 'Entrar';
+    };
+    window.cloudLogout = () => signOut(auth);
+  </script>
+
   <script>
     const DB_KEY = 'cest_la_vie_v2';
     const fmt = (n) => '$' + (Number(n) || 0).toFixed(2);
@@ -1013,15 +1122,38 @@
       autoSave();
     }
 
+    let applyingRemote = false;
     function autoSave() {
-      try { localStorage.setItem(DB_KEY, JSON.stringify(db)); } catch (e) {}
+      const json = JSON.stringify(db);
+      try { localStorage.setItem(DB_KEY, json); } catch (e) {}
+      if (!applyingRemote && window.cloudSave) window.cloudSave(json);
     }
+
+    // Llamado por Firebase cuando llegan datos de otro dispositivo
+    window.getLocalJSON = () => JSON.stringify(db);
+    window.applyRemoteData = function (json) {
+      applyingRemote = true;
+      try {
+        db = { ...getDefaultState(), ...JSON.parse(json) };
+        try { localStorage.setItem(DB_KEY, json); } catch (e) {}
+        applyBranding();
+        fillInputsFromDB();
+        setDeliveryMode(db.delivery.mode || 'none');
+        renderCalcList('flower'); renderCalcList('foliage'); renderExtras();
+        recalculate(); updateAlertBadge();
+        const active = document.querySelector('.nav-tab.active');
+        if (active) switchTab(active.dataset.tab);
+        isDirty = false;
+        document.getElementById('dirtyDot').classList.add('hidden');
+      } catch (e) { console.error('Error aplicando datos de la nube', e); }
+      applyingRemote = false;
+    };
 
     function manualSaveAll() {
       autoSave();
       isDirty = false;
       document.getElementById('dirtyDot').classList.add('hidden');
-      showToast('Todos los cambios han sido guardados.');
+      showToast(window.cloudSave ? 'Guardado y sincronizado en la nube ☁️' : 'Todos los cambios han sido guardados.');
     }
 
     window.addEventListener('beforeunload', (e) => {
@@ -1755,9 +1887,13 @@
     }
     function deleteNote(id) { db.notes = db.notes.filter(x => x.id !== id); markDirty(); renderNotes(); }
 
-    function bindNum(id, obj, key) {
-      document.getElementById(id).addEventListener('input', (e) => { obj[key] = Number(e.target.value) || 0; markDirty(); recalculate(); });
+    function bindNum(id, get, key) {
+      document.getElementById(id).addEventListener('input', (e) => { get()[key] = Number(e.target.value) || 0; markDirty(); recalculate(); });
     }
+
+    setTimeout(() => {
+      if (!window.__authReady) document.getElementById('loginLoading').textContent = 'No se pudo conectar. Revisa tu internet y recarga la página.';
+    }, 8000);
 
     window.addEventListener('DOMContentLoaded', () => {
       loadDB();
@@ -1765,15 +1901,17 @@
       document.getElementById('balDateFrom').value = monthStartISO();
       document.getElementById('balDateTo').value = todayISO();
 
-      const map = [
-        ['matPaperPrice', db.costs, 'paperPrice'], ['matPaperQty', db.costs, 'paperQty'],
-        ['matRibbon', db.costs, 'ribbon'], ['matFloralFood', db.costs, 'floralFood'],
-        ['matLossPct', db.costs, 'lossPct'], ['matLaborHours', db.costs, 'laborHours'],
-        ['matLaborRate', db.costs, 'laborRate'], ['delPrice', db.delivery, 'delPrice'],
-        ['sanRateHour', db.delivery, 'sanRateHour'], ['sanHours', db.delivery, 'sanHours'],
-        ['salePrice', db, 'salePrice'],
+      const bindMap = [
+        ['matPaperPrice', () => db.costs, 'paperPrice'], ['matPaperQty', () => db.costs, 'paperQty'],
+        ['matRibbon', () => db.costs, 'ribbon'], ['matFloralFood', () => db.costs, 'floralFood'],
+        ['matLossPct', () => db.costs, 'lossPct'], ['matLaborHours', () => db.costs, 'laborHours'],
+        ['matLaborRate', () => db.costs, 'laborRate'], ['delPrice', () => db.delivery, 'delPrice'],
+        ['sanRateHour', () => db.delivery, 'sanRateHour'], ['sanHours', () => db.delivery, 'sanHours'],
+        ['salePrice', () => db, 'salePrice'],
       ];
-      map.forEach(([id, obj, key]) => { document.getElementById(id).value = obj[key]; bindNum(id, obj, key); });
+      window.fillInputsFromDB = () => bindMap.forEach(([id, get, key]) => { document.getElementById(id).value = get()[key]; });
+      bindMap.forEach(([id, get, key]) => bindNum(id, get, key));
+      fillInputsFromDB();
 
       setDeliveryMode(db.delivery.mode || 'none');
       renderCalcList('flower');
@@ -1785,25 +1923,5 @@
       document.getElementById('dirtyDot').classList.add('hidden');
     });
   </script>
-  <script type="module">
-  // Import the functions you need from the SDKs you need
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
-  // TODO: Add SDKs for Firebase products that you want to use
-  // https://firebase.google.com/docs/web/setup#available-libraries
-
-  // Your web app's Firebase configuration
-  const firebaseConfig = {
-    apiKey: "AIzaSyBVWMm6a5hGoC3lUbobcvfEvY3b1LNJ4-Q",
-    authDomain: "clv-g-a9b05.firebaseapp.com",
-    databaseURL: "https://clv-g-a9b05-default-rtdb.firebaseio.com",
-    projectId: "clv-g-a9b05",
-    storageBucket: "clv-g-a9b05.firebasestorage.app",
-    messagingSenderId: "4663571763",
-    appId: "1:4663571763:web:85fa69320ff9a23e1ffa46"
-  };
-
-  // Initialize Firebase
-  const app = initializeApp(firebaseConfig);
-</script>
 </body>
 </html>
