@@ -787,5 +787,50 @@
       }).join('');
     }
   </script>
+  <script type="module">
+  import { initializeApp } from "https://gstatic.com";
+  import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://gstatic.com";
+  import { getDatabase, ref, push, set, onValue } from "https://gstatic.com";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBVWMm6a5hGoC3lUbobcvfEvY3b1LNJ4-Q",
+    authDomain: "https://firebaseapp.com",
+    databaseURL: "https://firebaseio.com",
+    projectId: "clv-g-a9b05",
+    storageBucket: "clv-g-a9b05.firebasestorage.app",
+    messagingSenderId: "4663571763",
+    appId: "1:4663571763:web:85fa69320ff9a23e1ffa46"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getDatabase(app);
+
+  // Detectar si ya iniciaste sesión en el celu o en la compu
+  onAuthStateChanged(auth, (user) => {
+    if (user) {
+      console.log("Sesión iniciada:", user.email);
+      // Apunta exactamente a tu carpeta privada según tu regla
+      const misDatosRef = ref(db, `users/${user.uid}/datos`);
+      
+      onValue(misDatosRef, (snapshot) => {
+        const datos = snapshot.val();
+        console.log("Datos sincronizados:", datos);
+      });
+    } else {
+      console.log("Ningún usuario conectado");
+    }
+  });
+
+  // Dejamos las funciones listas para conectarlas a tus botones
+  window.iniciarSesion = (correo, clave) => signInWithEmailAndPassword(auth, correo, clave);
+  window.cerrarSesion = () => signOut(auth);
+  window.guardarDato = (nuevoDato) => {
+    const user = auth.currentUser;
+    if (user) {
+      push(ref(db, `users/${user.uid}/datos`), nuevoDato);
+    }
+  };
+</script>
 </body>
 </html>
