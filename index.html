@@ -716,16 +716,20 @@
         : 'linear-gradient(135deg, #b89287, #cfb2a9)';
     }
 
-    function renderCRM() {
+        function renderCRM() {
       const q = (document.getElementById('crmBuscar').value || '').toLowerCase();
       const rows = state.clientes.filter(c =>
         `${c.nombre} ${c.etiqueta} ${c.notas}`.toLowerCase().includes(q)
       );
       document.getElementById('crmBody').innerHTML = rows.map(c => `
         <tr>
-          <td><strong>${c.nombre}</strong><br><span class="kpi-sub">${c.contacto || ''}</span></td>
-          <td>${c.etiqueta ? `<span class="badge">${c.etiqueta}</span> ` : ''}${c.notas || ''}</td>
-          <td><button class="btn btn-danger" onclick="deleteItem('clientes', ${c.id})">×</button></td>
+          <td>
+            <strong>${c.nombre}</strong>
+            ${c.etiqueta ? `<span class="badge">${c.etiqueta}</span>` : ''}
+            <br><span class="kpi-sub">${c.contacto || ''}</span>
+          </td>
+          <td>${c.notas || ''}</td>
+          <td><button class="btn btn-danger" onclick="deleteItem('clientes', ${c.id})">✕</button></td>
         </tr>
       `).join('');
     }
@@ -734,40 +738,50 @@
       renderBrand();
       calcTotal();
 
-      const ingresos = state.movimientos.filter(m => m.tipo === 'ingreso').reduce((a, b) => a + b.monto, 0);
-      const costos = state.movimientos.filter(m => m.tipo === 'costo').reduce((a, b) => a + b.monto, 0);
+      let ingresos = 0, costos = 0;
+      state.movimientos.forEach(m => {
+        if (m.tipo === 'ingreso') ingresos += Number(m.monto) || 0;
+        else costos += Number(m.monto) || 0;
+      });
       const utilidad = ingresos - costos;
-
       document.getElementById('kpiIngresos').textContent = `$${ingresos.toFixed(2)}`;
       document.getElementById('kpiCostos').textContent = `$${costos.toFixed(2)}`;
       document.getElementById('kpiUtilidad').textContent = `$${utilidad.toFixed(2)}`;
 
       const ctx = document.getElementById('financeChart');
-      if (chartInstance) chartInstance.destroy();
-      chartInstance = new Chart(ctx, {
-        type: 'pie',
-        data: {
-          labels: ['Ingresos', 'Costos'],
-          datasets: [{ data: [ingresos, costos], backgroundColor: ['#cfb2a9', '#2a211f'] }]
-        }
-      });
+      if (ctx && window.Chart) {
+        if (chartInstance) chartInstance.destroy();
+        chartInstance = new Chart(ctx, {
+          type: 'doughnut',
+          data: {
+            labels: ['Ingresos', 'Costos'],
+            datasets: [{
+              data: [ingresos || 0.01, costos || 0.01],
+              backgroundColor: ['#2f6f4e', '#cfb2a9']
+            }]
+          }
+        });
+      }
 
       document.getElementById('ramoGallery').innerHTML = state.ramos.map(r => `
         <div class="bouquet-card">
-          ${r.foto ? `<img src="${r.foto}" alt="${r.nombre}">` : `<div style="height:170px;background:var(--rose-soft);"></div>`}
+          ${r.foto ? `<img src="${r.foto}" alt="${r.nombre}">` : ''}
           <div class="bouquet-body">
-            <strong>${r.nombre}</strong> — $${Number(r.precio).toFixed(2)}
-            <div class="kpi-sub">${r.fecha}</div>
-            <button class="btn btn-danger" style="margin-top:8px;" onclick="deleteItem('ramos', ${r.id})">Quitar</button>
+            <span class="badge">${r.fecha}</span>
+            <h4 style="margin:6px 0 2px;">${r.nombre}</h4>
+            <strong>$${Number(r.precio).toFixed(2)}</strong>
+            <div style="margin-top:8px;">
+              <button class="btn btn-danger" onclick="deleteItem('ramos', ${r.id})">Eliminar</button>
+            </div>
           </div>
         </div>
       `).join('');
 
       document.getElementById('invBody').innerHTML = state.inventario.map(i => `
         <tr>
-          <td>${i.nombre}</td>
-          <td>${i.cant1} ${i.uni1}${i.cant2 ? ` · ${i.cant2} ${i.uni2}` : ''}</td>
-          <td><button class="btn btn-danger" onclick="deleteItem('inventario', ${i.id})">×</button></td>
+          <td><strong>${i.nombre}</strong></td>
+          <td>${i.cant1} ${i.uni1} ${i.cant2 ? `(${i.cant2} ${i.uni2})` : ''}</td>
+          <td><button class="btn btn-danger" onclick="deleteItem('inventario', ${i.id})">✕</button></td>
         </tr>
       `).join('');
 
@@ -777,60 +791,16 @@
         const pct = Math.min(100, Math.round((m.actual / m.objetivo) * 100));
         return `
           <div style="margin-bottom:14px;">
-            <div style="display:flex;justify-content:space-between;">
+            <div style="display:flex; justify-content:space-between;">
               <strong>${m.titulo}</strong>
               <span>$${m.actual.toFixed(2)} / $${m.objetivo.toFixed(2)} (${pct}%)</span>
             </div>
             <div class="progress"><div style="width:${pct}%"></div></div>
+            <button class="btn btn-danger" style="margin-top:6px; padding:4px 10px; font-size:0.8rem;" onclick="deleteItem('metas', ${m.id})">Eliminar</button>
           </div>
         `;
       }).join('');
     }
   </script>
-  <script type="module">
-  import { initializeApp } from "https://gstatic.com";
-  import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://gstatic.com";
-  import { getDatabase, ref, push, set, onValue } from "https://gstatic.com";
-
-  const firebaseConfig = {
-    apiKey: "AIzaSyBVWMm6a5hGoC3lUbobcvfEvY3b1LNJ4-Q",
-    authDomain: "https://firebaseapp.com",
-    databaseURL: "https://firebaseio.com",
-    projectId: "clv-g-a9b05",
-    storageBucket: "clv-g-a9b05.firebasestorage.app",
-    messagingSenderId: "4663571763",
-    appId: "1:4663571763:web:85fa69320ff9a23e1ffa46"
-  };
-
-  const app = initializeApp(firebaseConfig);
-  const auth = getAuth(app);
-  const db = getDatabase(app);
-
-  // Detectar si ya iniciaste sesión en el celu o en la compu
-  onAuthStateChanged(auth, (user) => {
-    if (user) {
-      console.log("Sesión iniciada:", user.email);
-      // Apunta exactamente a tu carpeta privada según tu regla
-      const misDatosRef = ref(db, `users/${user.uid}/datos`);
-      
-      onValue(misDatosRef, (snapshot) => {
-        const datos = snapshot.val();
-        console.log("Datos sincronizados:", datos);
-      });
-    } else {
-      console.log("Ningún usuario conectado");
-    }
-  });
-
-  // Dejamos las funciones listas para conectarlas a tus botones
-  window.iniciarSesion = (correo, clave) => signInWithEmailAndPassword(auth, correo, clave);
-  window.cerrarSesion = () => signOut(auth);
-  window.guardarDato = (nuevoDato) => {
-    const user = auth.currentUser;
-    if (user) {
-      push(ref(db, `users/${user.uid}/datos`), nuevoDato);
-    }
-  };
-</script>
 </body>
 </html>
