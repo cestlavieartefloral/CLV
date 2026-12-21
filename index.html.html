@@ -1785,5 +1785,25 @@
       document.getElementById('dirtyDot').classList.add('hidden');
     });
   </script>
+  <!-- SDKs de Firebase (pegar antes de cerrar </body>) -->
+<script src="https://gstatic.com"></script>
+<script src="https://gstatic.com"></script>
+<script src="https://gstatic.com"></script>
+
+<script>
+  const firebaseConfig = {
+    apiKey: "AIzaSyBVWMm6a5hGoC3lUbobcvfEvY3b1LNJ4-Q",
+    authDomain: "https://firebaseapp.com",
+    databaseURL: "https://firebaseio.com",
+    projectId: "clv-g-a9b05",
+    storageBucket: "clv-g-a9b05.firebasestorage.app",
+    messagingSenderId: "4663571763",
+    appId: "1:4663571763:web:85fa69320ff9a23e1ffa46"
+  };
+
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.database();
+</script>
 </body>
 </html>
